@@ -1,0 +1,243 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// Enum for user roles
+enum UserRole {
+  ADMIN
+  SALES
+  TECH
+  MANAGEMENT
+}
+
+// Enum for demo status pipeline
+enum DemoStatus {
+  NEW
+  SCHEDULED
+  CONFIRMED
+  COMPLETED
+  FOLLOWUP
+  CONVERTED
+  LOST
+}
+
+// Enum for action item status
+enum ActionItemStatus {
+  OPEN
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+// Enum for feature request priority
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+// Enum for feature request status
+enum FeatureRequestStatus {
+  BACKLOG
+  IN_PROGRESS
+  COMPLETED
+  REJECTED
+}
+
+// Enum for demo type
+enum DemoType {
+  STANDARD
+  CUSTOM
+  POC
+  TRAINING
+}
+
+// ==================== USER MODEL ====================
+model User {
+  id                    String    @id @default(cuid())
+  name                  String
+  email                 String    @unique
+  password              String    // Hashed password for JWT auth
+  role                  UserRole  @default(SALES)
+  department            String?   // Optional: Sales, Tech, Management, etc.
+  isActive              Boolean   @default(true)
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  // Relationships
+  demoRequestsAsSales   DemoRequest[]  @relation("SalesRep")
+  demoRequestsAsTech    DemoRequest[]  @relation("TechRep")
+  actionItems           ActionItem[]   @relation("Owner")
+  featureRequests       FeatureRequest[] @relation("AssignedTo")
+
+  @@index([email])
+  @@index([role])
+}
+
+// ==================== COMPANY MODEL ====================
+model Company {
+  id                    String    @id @default(cuid())
+  name                  String    @unique
+  industry              String?
+  website               String?
+  contactEmail          String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  // Relationships
+  demoRequests          DemoRequest[]
+
+  @@index([name])
+}
+
+// ==================== DEMO REQUEST MODEL ====================
+model DemoRequest {
+  id                    String    @id @default(cuid())
+  productName           String    // FastTrade99, FastSales99, FastHire99
+  companyId             String
+  company               Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  
+  // Contact Details
+  contactName           String
+  contactEmail          String
+  contactPhone          String?
+  
+  // Demo Details
+  preferredDateTime     DateTime
+  demoType              DemoType  @default(STANDARD)
+  
+  // Status & Assignment
+  status                DemoStatus @default(NEW)
+  salesRepId            String?
+  salesRep              User?     @relation("SalesRep", fields: [salesRepId], references: [id], onDelete: SetNull)
+  techRepId             String?
+  techRep               User?     @relation("TechRep", fields: [techRepId], references: [id], onDelete: SetNull)
+  
+  // Meeting Details
+  meetingLink           String?
+  meetingLinkProvider   String?   // "google_meet", "zoom", etc.
+  meetingConfirmationSent Boolean @default(false)
+  
+  // Timestamps
+  scheduledDateTime     DateTime?
+  completedDateTime     DateTime?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  // Relationships
+  notes                 Note[]
+  actionItems           ActionItem[]
+  featureRequests       FeatureRequest[]
+
+  @@index([status])
+  @@index([productName])
+  @@index([companyId])
+  @@index([salesRepId])
+  @@index([techRepId])
+  @@index([preferredDateTime])
+  @@index([createdAt])
+}
+
+// ==================== NOTE MODEL ====================
+model Note {
+  id                    String    @id @default(cuid())
+  demoRequestId         String
+  demoRequest           DemoRequest @relation(fields: [demoRequestId], references: [id], onDelete: Cascade)
+  
+  // Note Content
+  painPoints            String?   // Customer's pain points discussed
+  budgetSignals         String?   // Budget information
+  timeline              String?   // Deal timeline
+  generalNotes          String?   // Any other general notes
+  
+  // Metadata
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([demoRequestId])
+}
+
+// ==================== ACTION ITEM MODEL ====================
+model ActionItem {
+  id                    String    @id @default(cuid())
+  demoRequestId         String
+  demoRequest           DemoRequest @relation(fields: [demoRequestId], references: [id], onDelete: Cascade)
+  
+  // Task Details
+  title                 String
+  description           String?
+  ownerId               String
+  owner                 User      @relation("Owner", fields: [ownerId], references: [id], onDelete: Restrict)
+  
+  // Status & Priority
+  status                ActionItemStatus @default(OPEN)
+  priority              Priority  @default(MEDIUM)
+  
+  // Dates
+  deadline              DateTime?
+  completedAt           DateTime?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([demoRequestId])
+  @@index([ownerId])
+  @@index([status])
+  @@index([priority])
+  @@index([deadline])
+}
+
+// ==================== FEATURE REQUEST MODEL ====================
+model FeatureRequest {
+  id                    String    @id @default(cuid())
+  demoRequestId         String?   // Can be linked to a specific demo or be standalone
+  demoRequest           DemoRequest? @relation(fields: [demoRequestId], references: [id], onDelete: SetNull)
+  
+  // Feature Details
+  title                 String
+  description           String
+  productName           String    // Which product: FastTrade99, FastSales99, FastHire99
+  companyName           String    // Requested by which company
+  
+  // Assignment & Status
+  assignedToId          String?
+  assignedTo            User?     @relation("AssignedTo", fields: [assignedToId], references: [id], onDelete: SetNull)
+  
+  status                FeatureRequestStatus @default(BACKLOG)
+  priority              Priority  @default(MEDIUM)
+  
+  // Dates
+  requestedAt           DateTime  @default(now())
+  completedAt           DateTime?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([demoRequestId])
+  @@index([productName])
+  @@index([status])
+  @@index([priority])
+}
+
+// ==================== MEETING MODEL (Optional - for tracking meeting details) ====================
+model Meeting {
+  id                    String    @id @default(cuid())
+  
+  // Meeting Details (stored for reference even if demo is deleted)
+  provider              String    // "google_meet", "zoom"
+  externalMeetingId     String?   // ID from the provider
+  meetingLink           String
+  
+  // Additional metadata
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([provider])
+}
